@@ -1,0 +1,1527 @@
+// ASC 3D Takeoff — Building Assessment & Reserve Fund Management Platform
+// Data model: Building-first. Building is the long-lived, first-class entity under
+// Company. Assessments are time-bound events under a Building. Project is an
+// OPTIONAL grouping/portfolio (building.projectId is nullable).
+//
+// Multi-tenancy: shared database / shared schema. Every tenant-scoped table carries
+// `companyId` directly. Isolation is enforced at the application layer (request-scoped
+// Prisma client) AND by PostgreSQL Row-Level Security (RLS policies are added in the
+// migration SQL, not expressible in this schema — see the migration plan).
+//
+// NOTE: This file is the data model only. No auth/JWT/middleware/API code here.
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" = local dev (Windows/macOS). The two linux-musl targets cover
+  // Alpine: "linux-musl" (OpenSSL 1.1 / not detectable) and
+  // "linux-musl-openssl-3.0.x" (Alpine 3.17+ with OpenSSL 3, which node:20-alpine
+  // uses once openssl is installed). Shipping both makes the Docker build robust
+  // regardless of which engine Prisma detects at runtime on the VPS.
+  binaryTargets = ["native", "linux-musl", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  SUPER_ADMIN
+  COMPANY_ADMIN
+  INSPECTOR
+  VIEWER
+}
+
+enum CompanyStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum BuildingStatus {
+  ACTIVE
+  INACTIVE
+  DECOMMISSIONED
+}
+
+enum FloorType {
+  BASEMENT
+  PARKING
+  GROUND
+  MEZZANINE
+  UPPER
+  ROOF
+  MECHANICAL
+  OTHER
+}
+
+enum DocumentType {
+  BLUEPRINT
+  PHOTO
+  REPORT
+  SPECIFICATION
+  OTHER
+}
+
+enum AssetStatus {
+  ACTIVE
+  NEEDS_REPAIR
+  NEEDS_REPLACEMENT
+  REPLACED
+  DECOMMISSIONED
+}
+
+enum AssetPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MeasurementUnit {
+  METRIC
+  IMPERIAL
+}
+
+enum LifecycleEventType {
+  INSTALL
+  INSPECT
+  REPAIR
+  REPLACE
+  DECOMMISSION
+}
+
+enum AssessmentStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
+enum MeasurementScope {
+  INTERIOR
+  EXTERIOR
+}
+
+enum ReportType {
+  CONDITION
+  RESERVE_FUND
+  ASSET
+  FULL_ASSESSMENT
+}
+
+enum ReportStatus {
+  DRAFT
+  GENERATED
+  FINALIZED
+  ARCHIVED
+}
+
+// ---------------------------------------------------------------------------
+// Tenant root + identity
+// ---------------------------------------------------------------------------
+
+model Company {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String        @unique
+  status    CompanyStatus @default(ACTIVE)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  deletedAt DateTime?
+
+  settings                 CompanySettings?
+  users                    User[]
+  projects                 Project[]
+  buildings                Building[]
+  floors                   Floor[]
+  documents                Document[]
+  buildingPhotos           BuildingPhoto[]
+  assetCategories          AssetCategory[]
+  assetTypes               AssetType[]
+  assetConditions          AssetCondition[]
+  manufacturers            Manufacturer[]
+  buildingCategories       BuildingCategory[]
+  buildingElementTypes     BuildingElementType[]
+  buildingElementOverrides BuildingElementTypeOverride[]
+  buildingElementSubtypes  BuildingElementSubtype[]
+  assets                   Asset[]
+  lifecycleEvents          AssetLifecycleEvent[]
+  assessments              Assessment[]
+  measurements             Measurement[]
+  reports                  AssessmentReport[]
+  reserveFundPlans         ReserveFundPlan[]
+  reserveFundItems         ReserveFundItem[]
+  projectKnowledge         ProjectKnowledge[]
+  aiAnalysisRuns           AiAnalysisRun[]
+  aiProposals              AiProposal[]
+  aiProviderConfigs        AiProviderConfig[]
+  aiSkills                 AiSkill[]
+  knowledgeSources         KnowledgeSource[]
+  knowledgeDocuments       KnowledgeDocument[]
+  knowledgeChunks          KnowledgeChunk[]
+
+  @@index([status])
+  @@map("companies")
+}
+
+// One-to-one per-tenant configuration.
+model CompanySettings {
+  id              String          @id @default(uuid()) @db.Uuid
+  companyId       String          @unique @db.Uuid
+  measurementUnit MeasurementUnit @default(METRIC)
+  currency        String          @default("CAD")
+  timezone        String          @default("America/Toronto")
+  reportBranding  Json?
+  logoStorageKey  String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_settings")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  // Nullable: SUPER_ADMIN is cross-tenant and has no owning company.
+  companyId    String?   @db.Uuid
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  // Optional contact number (User Management module). Nullable → additive migration.
+  phone        String?
+  role         Role      @default(VIEWER)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  company             Company?             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+
+  // Reverse relations for auditing "who did what"
+  uploadedDocuments    Document[]            @relation("DocumentUploadedBy")
+  performedEvents      AssetLifecycleEvent[] @relation("EventPerformedBy")
+  createdAssessments   Assessment[]          @relation("AssessmentCreatedBy")
+  assignedAssessments  Assessment[]          @relation("AssessmentAssignedTo")
+  capturedMeasurements Measurement[]         @relation("MeasurementCapturedBy")
+  generatedReports     AssessmentReport[]    @relation("ReportGeneratedBy")
+  createdReservePlans  ReserveFundPlan[]     @relation("PlanCreatedBy")
+
+  @@index([companyId])
+  @@index([role])
+  @@map("users")
+}
+
+// Append-only style: rotation revokes old rows rather than deleting. No soft delete.
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?   @db.Uuid
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// One row per issued password-reset link. Like refresh_tokens this carries no
+// companyId and is intentionally OUTSIDE tenant RLS — it is created/consumed by the
+// auth layer before any tenant context exists, and is keyed by tokenHash / userId.
+//
+// Security model: only the SHA-256 `tokenHash` is stored; the raw token lives solely
+// in the emailed reset URL. Single-use (usedAt) with a short TTL (expiresAt). On a
+// successful reset the row is burned (usedAt set) and every refresh token for the user
+// is revoked.
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Optional grouping
+// ---------------------------------------------------------------------------
+
+model Project {
+  id          String        @id @default(uuid()) @db.Uuid
+  companyId   String        @db.Uuid
+  name        String
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  buildings Building[]
+  // Assets belong to a Project (Sprint 2, Task 12) — a project may have zero or many.
+  assets    Asset[]
+
+  // 3D Takeoff persistence (Project is the parent of the whole takeoff workflow).
+  takeoffDrawings  TakeoffDrawing[]
+  takeoffFloors    TakeoffFloor[]
+  takeoffRooms     TakeoffRoom[]
+  takeoffMaterials TakeoffMaterial[]
+  // One scene per drawing now (per-drawing isolation), so a project owns many scenes.
+  takeoffScenes    TakeoffScene[]
+
+  // AI subsystem: the project's memory, its analysis runs, and the proposals awaiting review.
+  knowledge      ProjectKnowledge?
+  aiAnalysisRuns AiAnalysisRun[]
+  aiProposals    AiProposal[]
+
+  // SCOUT / Knowledge repository: sources and documents scoped to this project (a project may
+  // also read every COMPANY-scoped source — see KnowledgeSource.projectId).
+  knowledgeSources   KnowledgeSource[]
+  knowledgeDocuments KnowledgeDocument[]
+  knowledgeChunks    KnowledgeChunk[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("projects")
+}
+
+// ---------------------------------------------------------------------------
+// 3D Takeoff persistence
+//
+// Relational tables with JSON payload columns: the top-level entities (drawings, pages,
+// floors, rooms, measurements, openings, materials, scene) are real tenant-scoped rows so
+// they can be queried/related, while each entity's free-form geometry/settings live in a
+// JSONB column (the canvas state is large and evolves quickly). A client-side sync layer
+// saves/restores the Zustand store into these rows (debounced section autosave).
+//
+// Tenancy: every row carries `companyId` (scoped by tenantClient + RLS, like all tenant
+// tables). `clientId` preserves the browser-side id so cross-references (a room's
+// floorPageId, an opening's measurementId, etc.) survive a save/restore round-trip.
+// ---------------------------------------------------------------------------
+
+// An uploaded drawing set (one import / PDF) belonging to a project.
+model TakeoffDrawing {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  projectId        String    @db.Uuid
+  // Owning building (Company → Project → Building → Drawing). Nullable for legacy rows created
+  // before the Building layer; the migration backfills every drawing to its project's Main
+  // Building and new drawings always resolve a building server-side.
+  buildingId       String?   @db.Uuid
+  name             String
+  originalFileName String?
+  fileSize         Int? // original PDF size in bytes (display only)
+  // The ORIGINAL PDF, kept on the storage volume. Without it a drawing's vector line work can
+  // only ever be extracted once, at upload — which is why drawings uploaded before vector
+  // extraction existed could never be repaired, and reported "no vector line work" forever.
+  // Keeping the source makes re-extraction always possible (a parser fix, a new engine, a
+  // drawing uploaded by an older client). NULL for legacy drawings and for image uploads.
+  sourceFileKey    String?
+  sourceMime       String?
+  pageCount        Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  building    Building?         @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+  pages       TakeoffPage[]
+  // Per-drawing isolation: a drawing owns its own rooms, materials and scene. Deleting a
+  // drawing cascades to all of them, so removing a drawing removes its entire workspace.
+  rooms       TakeoffRoom[]
+  materials   TakeoffMaterial[]
+  scene       TakeoffScene?
+  // Assets sourced from this drawing's measurements (Blueprint → Measurement → Asset provenance).
+  assets      Asset[]
+  // AI analyses of this drawing's pages, and the proposals they produced.
+  aiRuns      AiAnalysisRun[]
+  aiProposals AiProposal[]
+
+  @@index([companyId])
+  @@index([companyId, projectId])
+  @@index([buildingId])
+  @@map("takeoff_drawings")
+}
+
+// One page within a drawing. Rendered page images live on the storage volume; only their
+// storage keys are kept here (DB stays lean).
+model TakeoffPage {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  projectId    String   @db.Uuid
+  drawingId    String   @db.Uuid
+  clientId     String // original store page id (e.g. "page-1-1699999999")
+  pageNum      Int
+  name         String?
+  category     String   @default("other") // floor | elevation | roof | ceiling | siteplan | other (app-validated)
+  width        Int?
+  height       Int?
+  fullImageKey String? // storage key for the full-resolution page image
+  thumbnailKey String? // storage key for the thumbnail
+  // Storage key for the page's extracted VECTOR data — { textBlocks, segments } pulled straight
+  // out of the PDF at upload time (see client/src/services/pdfVectorService.js). This is the AI
+  // pipeline's best input: exact text at exact coordinates, and real wall lines to trace closed
+  // rooms from, with no OCR and no guessing. Null for a scanned/raster drawing, which has none.
+  // Kept on the volume (not in JSONB) because a large blueprint carries tens of thousands of
+  // segments — the same reason the page images live there.
+  vectorsKey   String?
+  calibration  Json? // { mmPerPixel, pixelDistance, realWorldMM, line }
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  drawing TakeoffDrawing @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, projectId])
+  @@index([drawingId])
+  @@map("takeoff_pages")
+}
+
+// Optional floor grouping (forward-compatible; rooms may reference a floor).
+model TakeoffFloor {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  projectId String    @db.Uuid
+  clientId  String?
+  name      String
+  level     Int       @default(0)
+  data      Json?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rooms   TakeoffRoom[]
+
+  @@index([companyId, projectId])
+  @@map("takeoff_floors")
+}
+
+// A room card. Scalar quantities are columns; everything else (calibration, tileSettings,
+// wall element settings, etc.) lives in `data`.
+model TakeoffRoom {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  projectId       String    @db.Uuid
+  // Owning drawing (per-drawing isolation). Nullable for legacy rows created before the
+  // isolation change; the migration backfills them to the project's first drawing.
+  drawingId       String?   @db.Uuid
+  floorId         String?   @db.Uuid
+  clientId        String // original store room id
+  name            String
+  floorPageId     String? // client page id
+  elevationPageId String?
+  floorArea       Float     @default(0)
+  wallArea        Float     @default(0)
+  wallHeight      Float?
+  data            Json? // tileSettings, calibration, wallPaints/Tiles/Windows/Products, etc.
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing      TakeoffDrawing?      @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  floor        TakeoffFloor?        @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  measurements TakeoffMeasurement[]
+  openings     TakeoffOpening[]
+
+  @@index([companyId, projectId])
+  @@index([drawingId])
+  @@map("takeoff_rooms")
+}
+
+// A measurement (polygon/line/etc.) within a room. `scope` distinguishes floor vs wall
+// measurements; `geometry` holds the full client measurement object (points + flags).
+model TakeoffMeasurement {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  projectId String   @db.Uuid
+  roomId    String   @db.Uuid
+  clientId  String
+  scope     String // floor | walls
+  type      String // polygon | line | ...
+  value     Float?
+  unit      String?
+  geometry  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room TakeoffRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, projectId])
+  @@index([roomId])
+  @@map("takeoff_measurements")
+}
+
+// A wall element: window, door, paint region, tile region, or placed product.
+model TakeoffOpening {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  projectId String   @db.Uuid
+  roomId    String   @db.Uuid
+  clientId  String
+  kind      String // window | door | paint | tile | product
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room TakeoffRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, projectId])
+  @@index([roomId])
+  @@map("takeoff_openings")
+}
+
+// A material / product catalog entry + any assignment metadata.
+model TakeoffMaterial {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  projectId String   @db.Uuid
+  // Owning drawing (per-drawing isolation). Nullable for legacy rows; backfilled by migration.
+  drawingId String?  @db.Uuid
+  clientId  String
+  name      String
+  type      String?
+  data      Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing TakeoffDrawing? @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, projectId])
+  @@index([drawingId])
+  @@map("takeoff_materials")
+}
+
+// Per-project scene / UI state (1:1). Camera, view mode, selections, render settings,
+// global tile settings and detection boundaries — everything needed to reopen exactly
+// where the user left off.
+model TakeoffScene {
+  id                 String   @id @default(uuid()) @db.Uuid
+  companyId          String   @db.Uuid
+  projectId          String   @db.Uuid
+  // Per-drawing scene (per-drawing isolation + full viewer persistence). Each drawing has at
+  // most one scene row. Nullable/unique: legacy rows (one per project) have drawingId=null
+  // until the migration backfills them onto the project's first drawing.
+  drawingId          String?  @unique @db.Uuid
+  camera             Json? // { position, rotation, target, zoom, mode }
+  viewState          Json? // { viewMode, activeTab, activeRoomId, activeProductId, measurementTool, selectedMeasurementId, hiddenLayers, viewerPrefs }
+  renderSettings     Json?
+  globalTileSettings Json?
+  boundaries         Json? // { blueprintBoundary, legendBoundary }
+  data               Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing TakeoffDrawing? @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("takeoff_scenes")
+}
+
+// ---------------------------------------------------------------------------
+// First-class entity: Building
+// ---------------------------------------------------------------------------
+
+model Building {
+  id                String         @id @default(uuid()) @db.Uuid
+  companyId         String         @db.Uuid
+  // Optional grouping. SetNull so deleting/clearing a project never deletes a building.
+  projectId         String?        @db.Uuid
+  name              String
+  code              String?
+  addressLine1      String?
+  addressLine2      String?
+  city              String?
+  region            String?
+  postalCode        String?
+  country           String?
+  yearBuilt         Int?
+  storeys           Int?
+  grossFloorAreaSqm Decimal?       @db.Decimal(12, 2)
+  status            BuildingStatus @default(ACTIVE)
+  metadata          Json?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  deletedAt         DateTime?
+
+  company          Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project          Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  floors           Floor[]
+  documents        Document[]
+  photos           BuildingPhoto[]
+  takeoffDrawings  TakeoffDrawing[]
+  assets           Asset[]
+  assessments      Assessment[]
+  measurements     Measurement[]
+  reports          AssessmentReport[]
+  reserveFundPlans ReserveFundPlan[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([companyId, projectId])
+  @@map("buildings")
+}
+
+model BuildingPhoto {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  buildingId   String    @db.Uuid
+  assessmentId String?   @db.Uuid
+  storageKey   String    @unique
+  caption      String?
+  latitude     Decimal?  @db.Decimal(9, 6)
+  longitude    Decimal?  @db.Decimal(9, 6)
+  capturedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building   Building    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  assessment Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@index([assessmentId])
+  @@map("building_photos")
+}
+
+model Floor {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @db.Uuid
+  buildingId String    @db.Uuid
+  label      String
+  level      Int
+  floorType  FloorType @default(OTHER)
+  areaSqm    Decimal?  @db.Decimal(12, 2)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building     Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  measurements Measurement[]
+
+  @@unique([buildingId, level])
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@map("floors")
+}
+
+// ---------------------------------------------------------------------------
+// Documents (metadata only; bytes live on the storage volume via storageKey)
+// ---------------------------------------------------------------------------
+
+model Document {
+  id              String       @id @default(uuid()) @db.Uuid
+  companyId       String       @db.Uuid
+  buildingId      String       @db.Uuid
+  assessmentId    String?      @db.Uuid
+  fileName        String
+  storageKey      String       @unique
+  mimeType        String
+  sizeBytes       BigInt
+  documentType    DocumentType @default(BLUEPRINT)
+  calibrationData Json?
+  version         Int          @default(1)
+  uploadedById    String?      @db.Uuid
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  deletedAt       DateTime?
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building   Building    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  assessment Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  uploadedBy User?       @relation("DocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@index([assessmentId])
+  @@map("documents")
+}
+
+// ---------------------------------------------------------------------------
+// Assets + lifecycle
+// ---------------------------------------------------------------------------
+
+// Configurable asset lookups (Sprint 2, Task 12). Each follows the same tenancy shape as
+// AssetCategory: a row with NULL companyId is a GLOBAL lookup readable by every tenant, while a
+// row with companyId is that tenant's own custom entry. Managed through Settings (no hardcoded
+// enums). Assets reference these by FK; Manufacturer is required on an asset (Restrict) so a
+// referenced manufacturer cannot be deleted out from under it.
+
+// Global lookup when companyId is NULL; per-tenant custom category when set.
+model AssetCategory {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String?  @db.Uuid
+  name                 String
+  code                 String
+  description          String?
+  defaultUsefulLifeYrs Int?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assets  Asset[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("asset_categories")
+}
+
+model AssetType {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String?  @db.Uuid
+  name        String
+  code        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assets  Asset[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("asset_types")
+}
+
+model AssetCondition {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String?  @db.Uuid
+  name        String
+  code        String
+  description String?
+  rank        Int? // optional ordering (e.g. 1 = worst … 5 = best) for reports
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assets  Asset[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("asset_conditions")
+}
+
+model Manufacturer {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String?  @db.Uuid
+  name      String
+  website   String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assets  Asset[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("manufacturers")
+}
+
+// ---------------------------------------------------------------------------
+// Building ontology (single source of truth): Category → Element Type → Subtype
+//
+// A 3-level, tenant-configurable hierarchy managed ONLY in Asset Configuration and consumed by
+// every module (measurements, assets, assessments, reserve funds, reports, exports). Same
+// nullable-companyId lookup pattern as the asset lookups (a NULL row is a GLOBAL default
+// readable by every tenant; a company may add/override its own). No hardcoded classifications
+// anywhere.
+// ---------------------------------------------------------------------------
+
+// Top level: a broad grouping of building elements (Space, Structure, Envelope, Fixture,
+// Services, …). Configurable; seeded from the legacy parentClassification values.
+model BuildingCategory {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String?  @db.Uuid
+  name         String
+  code         String
+  color        String   @default("#64748b")
+  icon         String?
+  description  String?
+  displayOrder Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company      Company?              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  elementTypes BuildingElementType[]
+  aiProposals  AiProposal[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("building_categories")
+}
+
+// Middle level: the building element a measurement/asset represents (Room, Balcony, Roof, Wall,
+// Column, …). Belongs to a BuildingCategory. `color` drives consistent rendering across canvas,
+// sidebar and export; `icon`/`displayOrder`/`active` control presentation and availability.
+model BuildingElementType {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String?  @db.Uuid
+  buildingCategoryId   String?  @db.Uuid
+  name                 String
+  code                 String
+  color                String   @default("#64748b")
+  icon                 String?
+  // Other names this element goes by, so a drawing's vocabulary can meet the platform's without
+  // either being hardcoded. A "Lift" is an "Elevator"; a "Hallway" is a "Corridor"; an
+  // "Electrical Room" is a "Switch Room". Blueprints use whichever term the practice prefers, and
+  // strata schedules use another. Aliases are CONFIGURABLE DATA (managed in Asset Configuration
+  // like everything else in the ontology) — the classifier reads them, so adding a regional
+  // synonym never requires a code change. Seeded with sensible defaults; a company can extend them.
+  aliases              String[] @default([])
+  parentClassification String? // legacy grouping (kept for backward compat; category is canonical)
+  description          String?
+  displayOrder         Int      @default(0)
+  active               Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  company     Company?                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category    BuildingCategory?             @relation(fields: [buildingCategoryId], references: [id], onDelete: SetNull)
+  subtypes    BuildingElementSubtype[]
+  assets      Asset[]
+  aiProposals AiProposal[]
+  overrides   BuildingElementTypeOverride[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([buildingCategoryId])
+  @@map("building_element_types")
+}
+
+// A company's private adjustment to a GLOBAL building element type (TASK 3).
+//
+// The seeded ontology (Door, Roof, Balcony, …) is shared: its rows have companyId = NULL and are
+// read-only to a tenant, because editing one would rewrite the vocabulary of every other company
+// on the platform. But a company legitimately needs to call a Door an "Exterior Door", or to stop
+// offering an element it never assesses.
+//
+// An override records only that difference — a display name, a published flag — against the
+// element type's OWN id. Nothing is copied and no id changes, so every measurement, asset, AI
+// mapping and report that already points at that element type keeps pointing at it and keeps
+// working. Unpublishing (`active = false`) hides the element from the pickers; it never deletes
+// it and never touches the records already classified with it.
+//
+// A company's own element types need none of this: they are edited directly.
+model BuildingElementTypeOverride {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  buildingElementTypeId String   @db.Uuid
+  // NULL = "not overridden, inherit the global value". Only set fields take effect.
+  name                  String?
+  active                Boolean?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  elementType BuildingElementType @relation(fields: [buildingElementTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, buildingElementTypeId])
+  @@index([companyId])
+  @@index([buildingElementTypeId])
+  @@map("building_element_type_overrides")
+}
+
+// Leaf level: a specific variant of an element type (Wall → Exterior/Interior/Fire Rated;
+// Roof → Metal/Concrete/Tile; Room → Bedroom/Kitchen/Bathroom). Scoped to its parent element
+// type — a subtype is only valid under one type. Configurable; no free text.
+model BuildingElementSubtype {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String?  @db.Uuid
+  buildingElementTypeId String   @db.Uuid
+  name                  String
+  code                  String
+  description           String?
+  displayOrder          Int      @default(0)
+  active                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company     Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  elementType BuildingElementType @relation(fields: [buildingElementTypeId], references: [id], onDelete: Cascade)
+  assets      Asset[]
+  aiProposals AiProposal[]
+
+  @@unique([companyId, buildingElementTypeId, code])
+  @@index([companyId])
+  @@index([buildingElementTypeId])
+  @@map("building_element_subtypes")
+}
+
+model Asset {
+  id                        String        @id @default(uuid()) @db.Uuid
+  companyId                 String        @db.Uuid
+  // Assets belong to a Project (Task 12). buildingId is retained but optional/legacy — a
+  // building no longer OWNS an asset; deleting one only nulls the link.
+  projectId                 String?       @db.Uuid
+  buildingId                String?       @db.Uuid
+  categoryId                String?       @db.Uuid
+  // Manufacturer is required at the application layer (DTO); nullable in the DB so existing
+  // rows migrated in without one remain valid.
+  manufacturerId            String?       @db.Uuid
+  assetTypeId               String?       @db.Uuid
+  assetConditionId          String?       @db.Uuid
+  // Shared building ontology (Task 3): what building element this asset IS, and its subtype.
+  buildingElementTypeId     String?       @db.Uuid
+  buildingElementSubtypeId  String?       @db.Uuid
+  // Provenance — Blueprint → Measurement → Asset. drawingId links the source drawing;
+  // sourceMeasurementClientId is the STABLE measurement client id (measurements are replaced on
+  // every takeoff save, so their DB ids churn — the clientId is the durable reference).
+  drawingId                 String?       @db.Uuid
+  sourceMeasurementClientId String?
+  name                      String
+  description               String?
+  manufacturer              String? // legacy free-text (superseded by manufacturerId); kept for history
+  modelNumber               String?
+  serialNumber              String?
+  location                  String?
+  installDate               DateTime?
+  expectedLifeYears         Int?
+  warrantyExpiry            DateTime?
+  replacementCost           Decimal?      @db.Decimal(14, 2)
+  status                    AssetStatus   @default(ACTIVE)
+  priority                  AssetPriority @default(MEDIUM)
+  conditionRating           Int? // 1..5 latest known condition
+  lastInspectedAt           DateTime?
+  metadata                  Json?
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+  deletedAt                 DateTime?
+
+  company                Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project                Project?                @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  building               Building?               @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+  category               AssetCategory?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  manufacturerRef        Manufacturer?           @relation(fields: [manufacturerId], references: [id], onDelete: Restrict)
+  assetType              AssetType?              @relation(fields: [assetTypeId], references: [id], onDelete: SetNull)
+  condition              AssetCondition?         @relation(fields: [assetConditionId], references: [id], onDelete: SetNull)
+  buildingElementType    BuildingElementType?    @relation(fields: [buildingElementTypeId], references: [id], onDelete: SetNull)
+  buildingElementSubtype BuildingElementSubtype? @relation(fields: [buildingElementSubtypeId], references: [id], onDelete: SetNull)
+  sourceDrawing          TakeoffDrawing?         @relation(fields: [drawingId], references: [id], onDelete: SetNull)
+  lifecycleEvents        AssetLifecycleEvent[]
+  reserveFundItems       ReserveFundItem[]
+
+  @@index([companyId])
+  @@index([companyId, projectId])
+  @@index([companyId, buildingId])
+  @@index([categoryId])
+  @@index([manufacturerId])
+  @@index([buildingElementTypeId])
+  @@index([buildingElementSubtypeId])
+  @@index([drawingId])
+  @@map("assets")
+}
+
+// Append-only history. An INSPECT during an assessment references that assessment,
+// which is how per-assessment condition is captured (no separate snapshot table).
+model AssetLifecycleEvent {
+  id              String             @id @default(uuid()) @db.Uuid
+  companyId       String             @db.Uuid
+  assetId         String             @db.Uuid
+  assessmentId    String?            @db.Uuid
+  type            LifecycleEventType
+  eventDate       DateTime
+  cost            Decimal?           @db.Decimal(14, 2)
+  conditionRating Int?
+  performedById   String?            @db.Uuid
+  notes           String?
+  createdAt       DateTime           @default(now())
+
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset       Asset       @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assessment  Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  performedBy User?       @relation("EventPerformedBy", fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([assetId])
+  @@index([assessmentId])
+  @@map("asset_lifecycle_events")
+}
+
+// ---------------------------------------------------------------------------
+// Assessment (time-bound event) + outputs
+// ---------------------------------------------------------------------------
+
+model Assessment {
+  id               String           @id @default(uuid()) @db.Uuid
+  companyId        String           @db.Uuid
+  buildingId       String           @db.Uuid
+  title            String
+  assessmentYear   Int
+  status           AssessmentStatus @default(DRAFT)
+  scheduledDate    DateTime?
+  completedDate    DateTime?
+  summary          String?
+  // Added for the Assessment Management module (nullable → additive migration).
+  // assessmentType is validated against an app-layer allow-list (not a DB enum) so new
+  // types do not require a schema migration. overallCondition is a 1..5 rating.
+  assessmentType   String?
+  findings         String?
+  recommendations  String?
+  overallCondition Int?
+  assignedToId     String?          @db.Uuid
+  createdById      String?          @db.Uuid
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  deletedAt        DateTime?
+
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building         Building              @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  assignedTo       User?                 @relation("AssessmentAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy        User?                 @relation("AssessmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  documents        Document[]
+  photos           BuildingPhoto[]
+  lifecycleEvents  AssetLifecycleEvent[]
+  measurements     Measurement[]
+  reports          AssessmentReport[]
+  reserveFundPlans ReserveFundPlan[]
+
+  @@unique([buildingId, assessmentYear, title])
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@map("assessments")
+}
+
+model Measurement {
+  id           String           @id @default(uuid()) @db.Uuid
+  companyId    String           @db.Uuid
+  buildingId   String           @db.Uuid
+  floorId      String?          @db.Uuid
+  assessmentId String?          @db.Uuid
+  scope        MeasurementScope
+  type         String // e.g. "wall_area", "roof_area", "floor_area", "perimeter"
+  value        Decimal          @db.Decimal(14, 3)
+  unit         String // e.g. "sqm", "m", "mm"
+  geometry     Json?
+  notes        String?
+  capturedById String?          @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  deletedAt    DateTime?
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building   Building    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  floor      Floor?      @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  assessment Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  capturedBy User?       @relation("MeasurementCapturedBy", fields: [capturedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@index([assessmentId])
+  @@map("measurements")
+}
+
+model AssessmentReport {
+  id            String       @id @default(uuid()) @db.Uuid
+  companyId     String       @db.Uuid
+  buildingId    String       @db.Uuid
+  assessmentId  String       @db.Uuid
+  reportType    ReportType
+  status        ReportStatus @default(DRAFT)
+  title         String
+  storageKey    String? // generated PDF on the storage volume
+  payload       Json?
+  generatedById String?      @db.Uuid
+  generatedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deletedAt     DateTime?
+
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building    Building   @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  assessment  Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  generatedBy User?      @relation("ReportGeneratedBy", fields: [generatedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@index([assessmentId])
+  @@map("assessment_reports")
+}
+
+// ---------------------------------------------------------------------------
+// Reserve fund planning
+// ---------------------------------------------------------------------------
+
+model ReserveFundPlan {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  buildingId     String    @db.Uuid
+  // Which assessment refreshed/produced this plan (optional).
+  assessmentId   String?   @db.Uuid
+  name           String
+  planStartYear  Int
+  horizonYears   Int       @default(30)
+  openingBalance Decimal   @default(0) @db.Decimal(16, 2)
+  inflationRate  Decimal   @default(0) @db.Decimal(6, 4)
+  interestRate   Decimal   @default(0) @db.Decimal(6, 4)
+  // An imported spreadsheet (Reserve Fund / Capital Asset Planning), parsed into a dynamic,
+  // layout-agnostic structure (years, detected categories, income/expense, yearly totals). The
+  // plan's manual items are untouched; this is the imported view rendered alongside them.
+  importedData   Json?
+  // The AI's analysis of `importedData` (annual increases, trends, category understanding). Null
+  // until analysis is run; a deterministic summary is always available even with no AI provider.
+  aiAnalysis     Json?
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  building   Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  assessment Assessment?       @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  createdBy  User?             @relation("PlanCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items      ReserveFundItem[]
+
+  @@index([companyId])
+  @@index([companyId, buildingId])
+  @@map("reserve_fund_plans")
+}
+
+model ReserveFundItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @db.Uuid
+  planId         String   @db.Uuid
+  // Optional link to the asset driving this expense (replacement forecasting).
+  assetId        String?  @db.Uuid
+  year           Int
+  description    String?
+  expense        Decimal  @default(0) @db.Decimal(16, 2)
+  contribution   Decimal  @default(0) @db.Decimal(16, 2)
+  closingBalance Decimal? @db.Decimal(16, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  plan    ReserveFundPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  asset   Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@unique([planId, year, assetId])
+  @@index([companyId])
+  @@index([planId])
+  @@index([assetId])
+  @@map("reserve_fund_items")
+}
+
+// ---------------------------------------------------------------------------
+// AI subsystem: Project Knowledge, analysis runs, and reviewable proposals.
+//
+// The AI never writes a measurement. It writes PROPOSALS, which a person reviews and
+// approves; only then does the client turn an approved proposal into a measurement through
+// the existing measurement engine. These three tables are what make that workflow durable:
+// the project's memory, the record of what was run, and the queue of what is awaiting review.
+// ---------------------------------------------------------------------------
+
+enum AiRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum AiProposalStatus {
+  PENDING // awaiting review
+  APPROVED // the user accepted it (and it became, or will become, a measurement)
+  REJECTED // the user threw it away
+  SUPERSEDED // a later run replaced it
+}
+
+// One knowledge document per project — the project's memory (legend + rules + notes).
+// PER-PROJECT and never global: two projects may both use "B" and mean different things.
+// Stored as JSON (canonical, validated by knowledgeSchema) and rendered to/parsed from
+// Markdown on the way in and out, so the user can edit either face of it.
+model ProjectKnowledge {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  projectId   String   @unique @db.Uuid
+  content     Json // { legend: [...], rules: [...], notes: "" }
+  version     Int      @default(1)
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("project_knowledge")
+}
+
+// One analysis of one page: which provider/engine ran, what it cost, what it found, and the
+// per-stage trace the UI shows as the workflow progresses.
+model AiAnalysisRun {
+  id           String      @id @default(uuid()) @db.Uuid
+  companyId    String      @db.Uuid
+  projectId    String      @db.Uuid
+  drawingId    String?     @db.Uuid
+  pageClientId String? // the client-side page id the analysis ran against
+  pageNumber   Int         @default(1)
+  status       AiRunStatus @default(RUNNING)
+  provider     String // openai | claude | gemini | azure | mock
+  model        String?
+  // TRUE when the answer came from the MockProvider. Surfaced in the API and the UI so a
+  // mocked result can never be mistaken for a real one.
+  mock         Boolean     @default(false)
+  ocrEngine    String?
+  legend       Json? // detected legend entries (suggestions, pending approval)
+  boundaries   Json? // outer perimeter / holes / courtyards / engine stats
+  trace        Json? // per-stage timing + outcome
+  warnings     Json?
+  error        String?
+  durationMs   Int?
+  inputTokens  Int?
+  outputTokens Int?
+  createdById  String?     @db.Uuid
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing   TakeoffDrawing? @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  proposals AiProposal[]
+
+  @@index([companyId, projectId])
+  @@index([drawingId])
+  @@map("ai_analysis_runs")
+}
+
+// A single proposed space, awaiting review. Geometry is NORMALIZED (0..1 of the page), so it
+// survives the page being re-rendered at any raster scale. Classification is denormalized onto
+// the row (matching how takeoff measurements carry theirs) so the review UI renders without a
+// join, while the *Id columns keep the real foreign keys into the shared building ontology.
+model AiProposal {
+  id                       String           @id @default(uuid()) @db.Uuid
+  companyId                String           @db.Uuid
+  projectId                String           @db.Uuid
+  drawingId                String?          @db.Uuid
+  runId                    String           @db.Uuid
+  kind                     String           @default("space")
+  label                    String
+  geometry                 Json // { points: [{x,y}], holes: [[{x,y}]] } — page-normalized
+  confidence               Float            @default(0)
+  band                     String           @default("low") // high | medium | low (TASK 14)
+  status                   AiProposalStatus @default(PENDING)
+  source                   String? // geometry | model:<provider> | label-cell | mock
+  reasoning                String?
+  matchedBy                String? // how classification resolved: knowledge-legend | exact-code | …
+  buildingCategoryId       String?          @db.Uuid
+  buildingElementTypeId    String?          @db.Uuid
+  buildingElementSubtypeId String?          @db.Uuid
+  buildingElementName      String?
+  color                    String?
+  // Set when an approved proposal is materialised into a measurement — the durable link back
+  // to the created measurement (measurements are replaced on every takeoff save, so the STABLE
+  // client id is the right reference, exactly as Asset.sourceMeasurementClientId does).
+  measurementClientId      String?
+  reviewedById             String?          @db.Uuid
+  reviewedAt               DateTime?
+  data                     Json?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  company     Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project     Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing     TakeoffDrawing?         @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  run         AiAnalysisRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  category    BuildingCategory?       @relation(fields: [buildingCategoryId], references: [id], onDelete: SetNull)
+  elementType BuildingElementType?    @relation(fields: [buildingElementTypeId], references: [id], onDelete: SetNull)
+  subtype     BuildingElementSubtype? @relation(fields: [buildingElementSubtypeId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, projectId])
+  @@index([runId])
+  @@index([drawingId])
+  @@index([status])
+  @@map("ai_proposals")
+}
+
+// ============================================================================
+// AI provider configuration (Settings → AI Configuration)
+// ============================================================================
+//
+// Which AI providers this company has connected, and how. PER-COMPANY, because a tenant's
+// credentials, spend and data-residency choices are its own — one company's key must never
+// analyse another company's drawings.
+//
+// The API key is stored ENCRYPTED (AES-256-GCM, see lib/secretBox.js) and never leaves the
+// server: the API returns `hasApiKey` and the last four characters, nothing more.
+//
+// Resolution order at request time is DB → environment → nothing. The environment variables that
+// predate this table keep working (backward compatibility), a company's configuration overrides
+// them, and when neither exists the platform reports that no provider is connected — and refuses
+// to pretend otherwise.
+model AiProviderConfig {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  // openai | claude | gemini | azure | local — see ai/providerCatalog.js. Text, not an enum, so
+  // adding a provider is a code change and not a database migration.
+  provider  String
+  label     String?
+
+  // Generation settings. NULL means "use the catalog default", which is what keeps model ids out
+  // of the provider classes entirely.
+  model       String?
+  temperature Float?
+  maxTokens   Int?
+
+  // Connection settings. Which of these matter depends on the provider (the catalog says).
+  baseUrl      String?
+  organization String?
+  endpoint     String? // Azure resource endpoint
+  deployment   String? // Azure deployment name (Azure addresses a deployment, not a model)
+  apiVersion   String? // Azure API version
+
+  // The secret. Ciphertext only — no column anywhere holds a usable key.
+  apiKeyCiphertext String?
+  apiKeyLast4      String? // display only: enough to recognise a key, useless to steal
+
+  enabled   Boolean @default(true)
+  // Exactly one default per company (enforced in AiConfigService, which clears the others in the
+  // same transaction). The default is the provider an analysis uses unless one is named.
+  isDefault Boolean @default(false)
+
+  // The last Test Connection result. UNKNOWN until someone tests it — never assumed to work.
+  status        String    @default("UNKNOWN") // UNKNOWN | OK | ERROR
+  statusMessage String?
+  latencyMs     Int?
+  lastTestedAt  DateTime?
+
+  createdById String?  @db.Uuid
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, provider])
+  @@index([companyId])
+  @@map("ai_provider_configs")
+}
+
+// ============================================================================
+// AI Skills (Settings → AI Configuration → Skills)
+// ============================================================================
+//
+// A SKILL is a markdown definition of something this company measures — "Balcony", "Garage",
+// "Walkway", "Roof", "Parking" — written by the people who know what those words mean on THEIR
+// drawings. Enabled skills are injected into the prompt as extra context before every analysis.
+//
+// What this deliberately is NOT: a trained model, a fine-tune, or a set of weights. Nothing here
+// is learned, and nothing is opaque — a skill is text a user wrote, that a user can read back,
+// edit and switch off. That is the whole design: the platform gets better at a company's own
+// vocabulary without anyone training anything.
+//
+// PROVIDER-INDEPENDENT BY CONSTRUCTION. A skill is a name and a body of markdown. The prompt
+// engine renders it as context; Claude, OpenAI, Gemini and a local model all receive it
+// identically, and no provider class contains a line of skill-aware code. A future custom model
+// can consume the same rows without an architectural change, which is why the content is stored
+// as plain markdown rather than in any vendor's format.
+model AiSkill {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  // What the skill defines, e.g. "Balcony". Unique per company so a definition has one home.
+  name      String
+  // A one-line summary for the list. Optional — the markdown is the substance.
+  summary   String?
+  // The definition itself, as Markdown. Injected verbatim.
+  content   String
+  // Switched off skills stay editable but leave the prompt entirely. Disabling is how a user
+  // tests whether a definition is helping, without losing the work of writing it.
+  enabled   Boolean @default(true)
+  // Ordering in the UI and in the rendered prompt (lower first).
+  sortOrder Int     @default(0)
+
+  createdById String?  @db.Uuid
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("ai_skills")
+}
+
+// ============================================================================
+// SCOUT — the central Knowledge repository
+// ============================================================================
+//
+// The platform's single source of truth for what it KNOWS, as distinct from what it has MEASURED.
+// Takeoff queries it today; JANUS, Assessments, Reserve Funds and Reports query the same service
+// tomorrow. Knowledge is never copied into a module — a module asks for it.
+//
+//     Knowledge Sources → SCOUT → Knowledge Repository → Takeoff / JANUS / Assessments / …
+//
+// A SOURCE is where knowledge comes from (a manual, a spec, a building code, a past project, an
+// inspection report, an asset library, a future API). A DOCUMENT is one item from a source. A
+// CHUNK is a retrievable passage — the unit search returns, and the unit an embedding will later
+// attach to.
+
+enum KnowledgeSourceType {
+  PDF // an uploaded PDF (manual, report, drawing set)
+  DOCUMENT // any other uploaded document (text, markdown, CSV)
+  MANUFACTURER_MANUAL
+  PRODUCT_SPEC
+  BUILDING_CODE
+  INSPECTION_REPORT
+  ASSET_LIBRARY
+  PREVIOUS_PROJECT
+  PROJECT_KNOWLEDGE // a project's own legend/rules — referenced, never duplicated
+  API // a future external feed
+  URL // a web page / hosted document, fetched and read server-side
+  NOTE // typed straight into the platform
+}
+
+enum KnowledgeSyncStatus {
+  IDLE // registered, never synced
+  PENDING // queued
+  SYNCING
+  SYNCED
+  FAILED
+}
+
+enum KnowledgeDocumentStatus {
+  PENDING // stored, not yet indexed
+  INDEXED // chunked and searchable
+  FAILED // could not be read (and says why)
+}
+
+// Where knowledge comes from. COMPANY-scoped by default; `projectId` narrows a source to one
+// project (its drawings, its inspection reports). A project search sees both.
+model KnowledgeSource {
+  id          String              @id @default(uuid()) @db.Uuid
+  companyId   String              @db.Uuid
+  projectId   String?             @db.Uuid
+  name        String
+  type        KnowledgeSourceType
+  description String?
+  // Where it came from: a URL for an API/web source, a filename for an upload, null for a note.
+  uri         String?
+  // Source-specific settings (an API endpoint, a library version…). Never a secret.
+  config      Json?
+
+  enabled       Boolean             @default(true)
+  syncStatus    KnowledgeSyncStatus @default(IDLE)
+  syncStartedAt DateTime?
+  lastSyncedAt  DateTime?
+  syncError     String?
+  documentCount Int                 @default(0)
+  chunkCount    Int                 @default(0)
+
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  // Archive, not delete: a source is never physically removed. Setting deletedAt hides it (and its
+  // documents/passages) from every normal view and from retrieval; clearing it restores it.
+  deletedAt   DateTime?
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project   Project?            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  documents KnowledgeDocument[]
+  chunks    KnowledgeChunk[]
+
+  @@index([companyId])
+  @@index([companyId, projectId])
+  @@index([type])
+  @@map("knowledge_sources")
+}
+
+// One item of knowledge from a source. The extracted TEXT lives here (search reads it); the
+// original binary, if there is one, stays on the storage volume under `contentKey`.
+model KnowledgeDocument {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  sourceId  String  @db.Uuid
+  projectId String? @db.Uuid
+
+  title      String
+  mime       String?
+  uri        String?
+  contentKey String? // the original file on the storage volume, if any
+  text       String? // the extracted plain text — what gets chunked and indexed
+  // Content hash. Re-ingesting the same document is a no-op rather than a duplicate — which is how
+  // "do not duplicate knowledge" is enforced mechanically instead of by convention.
+  checksum   String
+  metadata   Json?
+  tokens     Int?
+
+  status      KnowledgeDocumentStatus @default(PENDING)
+  statusError String?
+
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  source  KnowledgeSource  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  project Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chunks  KnowledgeChunk[]
+
+  @@unique([sourceId, checksum])
+  @@index([companyId])
+  @@index([companyId, projectId])
+  @@map("knowledge_documents")
+}
+
+// A retrievable passage. Search returns chunks; an answer cites them. `embedding` is deliberately
+// present and deliberately unused: retrieval is written so that adding a vector index later
+// changes ONE method (KnowledgeIndex.rank) and no caller.
+model KnowledgeChunk {
+  id         String  @id @default(uuid()) @db.Uuid
+  companyId  String  @db.Uuid
+  sourceId   String  @db.Uuid
+  documentId String  @db.Uuid
+  projectId  String? @db.Uuid
+
+  ordinal Int
+  text    String
+  tokens  Int?
+  // Where in the document it came from (page, heading, offsets) — so a citation can point at it.
+  locator Json?
+
+  // Future: the vector. JSON until pgvector is provisioned; the column exists now so that
+  // enabling embeddings is a backfill, not a migration of live data.
+  embedding      Json?
+  embeddingModel String?
+
+  createdAt DateTime @default(now())
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  source   KnowledgeSource   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  project  Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([documentId])
+  @@index([sourceId])
+  @@index([companyId, projectId])
+  @@map("knowledge_chunks")
+}

@@ -1,0 +1,3 @@
+# Uploaded takeoff binaries (blueprint page images). These live on the storage volume,
+# not in version control. Configurable via STORAGE_DIR (default: server/storage/uploads).
+storage/

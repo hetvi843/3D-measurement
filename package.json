@@ -1,0 +1,26 @@
+{
+  "name": "blueprint-measurement-prototype",
+  "version": "1.0.0",
+  "description": "Interior design blueprint measurement calculation tool",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:client\" \"npm run dev:server\"",
+    "dev:client": "cd client && npm run dev",
+    "dev:server": "cd server && npm run dev",
+    "install:all": "npm install && cd client && npm install && cd ../server && npm install",
+    "build": "cd client && npm run build",
+    "preview": "cd client && npm run preview"
+  },
+  "keywords": [
+    "blueprint",
+    "measurement",
+    "interior-design",
+    "pdf",
+    "konva"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

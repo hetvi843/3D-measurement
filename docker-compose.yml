@@ -1,0 +1,159 @@
+services:
+  # PostgreSQL database (local development)
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-asc}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-asc_password}
+      - POSTGRES_DB=${POSTGRES_DB:-asc_takeoff}
+    ports:
+      # Exposed on the host so you can run Prisma CLI from your machine against it.
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-asc} -d ${POSTGRES_DB:-asc_takeoff}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Backend API
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODE_ENV=development
+      # Inside the compose network the database host is the service name `db`.
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-asc}:${POSTGRES_PASSWORD:-asc_password}@db:5432/${POSTGRES_DB:-asc_takeoff}?schema=public
+      # Where takeoff blueprint images are written. Points at the mounted volume below so
+      # uploaded files survive container restarts/rebuilds.
+      - STORAGE_DIR=/data/uploads
+      # AI subsystem.
+      #
+      # THE SUPPORTED WAY TO CONFIGURE AI IS THE UI: Settings → AI Configuration, per company, with
+      # the API key encrypted at rest. The variables below are the optional single-tenant /
+      # legacy path — a company's configuration always overrides them.
+      #
+      # THERE IS NO MOCK PROVIDER. With nothing configured the platform reports that no provider is
+      # connected and REFUSES to analyse; it never fabricates a result. (`AI_PROVIDER=mock` used to
+      # be the default here — `mock` is no longer a valid value and is ignored.)
+      #
+      # AI_CONFIG_ENCRYPTION_KEY is what lets administrators STORE a key through the UI (AES-256-GCM).
+      # Without it the server derives one from JWT_ACCESS_SECRET; with neither, saving a key is
+      # refused rather than written in plaintext. Generate: openssl rand -base64 32
+      - AI_CONFIG_ENCRYPTION_KEY=${AI_CONFIG_ENCRYPTION_KEY:-}
+      - AI_PROVIDER=${AI_PROVIDER:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GOOGLE_MODEL=${GOOGLE_MODEL:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY:-}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT:-}
+      # A local, OpenAI-compatible model server (Ollama, LM Studio, vLLM). No key required.
+      - LOCAL_AI_BASE_URL=${LOCAL_AI_BASE_URL:-}
+      - LOCAL_AI_MODEL=${LOCAL_AI_MODEL:-}
+      - LOCAL_AI_API_KEY=${LOCAL_AI_API_KEY:-}
+      - AI_MAX_TOKENS=${AI_MAX_TOKENS:-8000}
+      - AI_CONFIDENCE_HIGH=${AI_CONFIDENCE_HIGH:-0.85}
+      - AI_CONFIDENCE_MEDIUM=${AI_CONFIDENCE_MEDIUM:-0.6}
+      # OCR. `auto` reads a VECTOR page from its own text layer and automatically falls through
+      # to a real OCR engine for a SCANNED one (Vision API if keyed, otherwise Tesseract — local,
+      # free, no key). Decided per page, because a drawing set routinely mixes the two.
+      - OCR_PROVIDER=${OCR_PROVIDER:-auto}
+      - OCR_LANGUAGES=${OCR_LANGUAGES:-eng}
+      - OCR_TIMEOUT_MS=${OCR_TIMEOUT_MS:-180000}
+      - GOOGLE_VISION_API_KEY=${GOOGLE_VISION_API_KEY:-}
+      - AZURE_VISION_API_KEY=${AZURE_VISION_API_KEY:-}
+      - AZURE_VISION_ENDPOINT=${AZURE_VISION_ENDPOINT:-}
+      - TESSERACT_LANG_PATH=${TESSERACT_LANG_PATH:-}
+      - TESSERACT_CACHE_PATH=${TESSERACT_CACHE_PATH:-}
+      - SEED_SUPERADMIN_EMAIL=${SEED_SUPERADMIN_EMAIL}
+      - SEED_SUPERADMIN_PASSWORD=${SEED_SUPERADMIN_PASSWORD}
+      # Frontend origin used to build password-reset / invite links in emails.
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      # SMTP / email delivery (blank SMTP_HOST → emails logged to console, not sent).
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE=${SMTP_SECURE:-false}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - MAIL_FROM=${MAIL_FROM:-ASC 3D Takeoff <no-reply@asc-takeoff.local>}
+      - SMTP_TLS_REJECT_UNAUTHORIZED=${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+    # Lets the containerised server reach a LOCAL model server (Ollama, LM Studio, vLLM) that runs
+    # on the DOCKER HOST rather than in this network. Without this, a "Local model" base URL of
+    # http://localhost:11434 resolves to the SERVER CONTAINER itself and the request is refused —
+    # point it instead at http://host.docker.internal:11434/v1. (No effect unless you use it.)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./server:/app
+      - /app/node_modules
+      # Persist uploaded takeoff blueprint images (STORAGE_DIR) on a named volume.
+      - takeoff_uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    command: npm run dev
+
+  # OPTIONAL bundled local model server (Ollama), OpenAI-compatible. It is OFF by default: it only
+  # starts when you ask for its profile, so the stack is unchanged for anyone not using it —
+  #
+  #     docker compose --profile local-ai up -d ollama
+  #     docker compose --profile local-ai exec ollama ollama pull llama3.1
+  #
+  # Then, in Settings → AI Configuration, connect the "Local model" provider with
+  #   Base URL  http://ollama:11434/v1     (this service, reachable in-network by name)
+  #   Model     llama3.1                   (whatever you pulled)
+  # No API key is required. Nothing leaves this Docker network.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ai"]
+    restart: unless-stopped
+    ports:
+      # Exposed on the host too, so you can `curl http://localhost:11434/api/tags` to verify.
+      - "11434:11434"
+    volumes:
+      # Pulled models survive restarts/rebuilds instead of being re-downloaded every time.
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Frontend Client
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    depends_on:
+      - server
+    # Production serving: serve the optimized `dist/` build via `vite preview` (real bundles
+    # + SPA history fallback) instead of the dev server's on-demand module graph — far faster
+    # for the heavy 3D/PDF view. `dist/` is produced by `npm run build` (bind-mounted from the
+    # host at ./client/dist), so deploys are: `git pull` → `docker compose exec client npm run
+    # build` (preview serves the refreshed files from disk; no restart needed). nginx still
+    # routes /api/* straight to the server, so preview only serves the SPA.
+    command: npm run preview -- --host --port 5173
+
+volumes:
+  # Named volume → Postgres data survives `docker compose down` (removed only by `-v`).
+  pgdata:
+  # Uploaded takeoff blueprint images survive container restarts/rebuilds.
+  takeoff_uploads:
+  # Local model weights pulled into the optional `ollama` service (profile: local-ai).
+  ollama_models:

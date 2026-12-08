@@ -1,0 +1,17 @@
+node_modules/
+client/node_modules/
+server/node_modules/
+
+*.zip
+
+nginx-site.conf
+
+.env
+.env.local
+.env.production
+
+dist/
+build/
+
+# Tesseract language data, downloaded at runtime by tesseract.js (never source).
+*.traineddata

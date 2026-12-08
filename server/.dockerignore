@@ -1,0 +1,13 @@
+# Never copy the host's node_modules into the image. On Windows it only
+# contains the Windows Prisma query engine (query_engine-windows.dll.node),
+# which would overwrite the linux-musl client generated during the build and
+# reintroduce the "could not locate the Query Engine" runtime error.
+node_modules
+
+# Local env / build artifacts — keep secrets and junk out of the image.
+.env
+.env.local
+.env.*.local
+npm-debug.log
+dist
+.vite
