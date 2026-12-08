@@ -41,7 +41,7 @@ export default function ListView({
         count={pagination?.total}
         actions={
           (search || filters || headerActions) && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="list-toolbar flex flex-wrap items-center gap-2 sm:justify-end">
               {search && (
                 <form onSubmit={search.onSubmit} className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -50,7 +50,7 @@ export default function ListView({
                     value={search.value}
                     onChange={search.onChange}
                     placeholder={search.placeholder || 'Search…'}
-                    className="w-56 rounded-md border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full rounded-md sm:w-56 border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </form>
               )}

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { Stage, Layer, Image as KonvaImage, Line, Circle, Rect, Text, Group } from 'react-konva';
+import ResponsiveSidePanel from './ui/ResponsiveSidePanel';
 import {
   Square,
   Pentagon,
@@ -2030,9 +2031,9 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
     
     return (
       <div className="h-full flex">
-        <div className="flex-1 flex flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
           {/* Toolbar for Wall view */}
-          <div className="bg-card border-b border-border px-4 py-3 flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 sm:py-3">
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-2">
                 <Paintbrush className="w-5 h-5 text-primary" />
@@ -2587,7 +2588,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
         </div>
 
         {/* Side Panel */}
-        <div className="w-80 min-h-0 shrink-0 overflow-y-auto border-l border-border bg-card">
+        <ResponsiveSidePanel className="min-h-0 shrink-0 overflow-y-auto border-l border-border bg-card lg:w-80" label="Settings">
           {/* Wall selector */}
           <div className="p-4 border-b border-border">
             <h3 className="font-semibold mb-3">Select Wall</h3>
@@ -2838,7 +2839,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
               <li>• Switch to 3D view to see results</li>
             </ul>
           </div>
-        </div>
+        </ResponsiveSidePanel>
       </div>
     );
   }
@@ -2856,9 +2857,9 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
     
     return (
       <div className="h-full flex">
-        <div className="flex-1 flex flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
           {/* Toolbar for 3D view */}
-          <div className="bg-card border-b border-border px-4 py-3 flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 sm:py-3">
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-2">
                 <Box className="w-5 h-5 text-primary" />
@@ -2909,7 +2910,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
         </div>
 
         {/* Side Panel */}
-        <div className="w-80 min-h-0 shrink-0 overflow-y-auto border-l border-border bg-card">
+        <ResponsiveSidePanel className="min-h-0 shrink-0 overflow-y-auto border-l border-border bg-card lg:w-80" label="Settings">
           {/* Wall Height Setting */}
           <div className="p-4 border-b border-border">
             <h3 className="font-semibold mb-3 flex items-center gap-2">
@@ -2956,7 +2957,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
               areaUnit={areaUnit}
             />
           )}
-        </div>
+        </ResponsiveSidePanel>
       </div>
     );
   }
@@ -2972,14 +2973,14 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
   return (
     <div className="h-full flex">
       {/* Canvas Area */}
-      <div className="flex-1 flex flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Toolbar.
             It holds a lot: two pointer tools, calibration, four draw tools, two region markers,
             undo/redo/clear, AI Assist, and the zoom cluster. On a 1366-wide laptop (canvas =
             screen − 256 nav − 320 sidebar) that is wider than the row, and without wrapping the
             right-hand controls were simply pushed out of sight. `flex-wrap` + `gap-y-2` lets it
             reflow onto a second line instead of overflowing. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-border bg-card px-2 py-2 sm:px-4 sm:py-3">
           <div className="flex flex-wrap items-center gap-2">
             <ToolButton
               active={measurementTool === 'select'}
@@ -3169,7 +3170,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {/* Snapping controls (Sprint 2): master toggle + per-type toggles. */}
             <div className="flex items-center gap-1 rounded-md border border-border px-1.5 py-1">
               <button
@@ -3203,7 +3204,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
                 ))}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-2">
               <button
                 onClick={() => setViewMode('floor')}
                 className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
@@ -3230,7 +3231,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
               )}
               <button
                 onClick={() => setViewMode('3d')}
-                className={`px-3 py-1 rounded text-sm font-medium transition-colors flex items-center gap-1 ${
+                className={`px-3 py-1 rounded text-sm font-medium transition-colors flex items-center gap-1 whitespace-nowrap ${
                   viewMode === '3d'
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
@@ -3241,7 +3242,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 onClick={() => handleZoom(-0.1)}
                 className="p-2 hover:bg-accent rounded transition-colors"
@@ -3989,7 +3990,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
           bring their own (they disagreed — some had a top border, some a bottom, some neither,
           which produced doubled and missing rules down the column). `min-h-0` lets it actually
           scroll inside the flex row instead of pushing the page. */}
-      <aside className="flex w-80 min-h-0 shrink-0 flex-col divide-y divide-border overflow-y-auto border-l border-border bg-card 2xl:w-96">
+      <ResponsiveSidePanel as="aside" className="flex min-h-0 shrink-0 flex-col divide-y divide-border overflow-y-auto border-l border-border bg-card lg:w-80 2xl:w-96" label="Tools & details">
         <MeasurementModeSelector
           mode={measurementMode}
           onChange={changeMeasurementMode}
@@ -4082,7 +4083,7 @@ const MeasurementCanvas = ({ activeDrawing = null }) => {
             onSelect={(id) => setSelectedMeasurementId(id)}
           />
         )}
-      </aside>
+      </ResponsiveSidePanel>
 
       {/* Calibration entry dialog (opens after the 2-point line is drawn) */}
       <CalibrationDialog

@@ -30,19 +30,24 @@ export default function Breadcrumbs() {
   }));
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center text-sm text-slate-500">
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-sm text-slate-500">
       <Link
         to="/"
-        className="flex items-center gap-1 text-slate-500 hover:text-slate-800"
+        className="flex shrink-0 items-center gap-1 text-slate-500 hover:text-slate-800"
       >
         <Home className="h-3.5 w-3.5" />
         <span className="sr-only sm:not-sr-only">Home</span>
       </Link>
       {crumbs.map((crumb) => (
-        <span key={crumb.href} className="flex items-center">
-          <ChevronRight className="mx-1.5 h-3.5 w-3.5 text-slate-300" />
+        // Phones only have room for the current page: ancestors are hidden below `sm` (the
+        // drawer + page "Back" links cover upward navigation), and the last crumb truncates.
+        <span
+          key={crumb.href}
+          className={crumb.last ? 'flex min-w-0 items-center' : 'hidden shrink-0 items-center sm:flex'}
+        >
+          <ChevronRight className="mx-1.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
           {crumb.last ? (
-            <span className="font-medium text-slate-800">{crumb.label}</span>
+            <span className="truncate font-medium text-slate-800" title={crumb.label}>{crumb.label}</span>
           ) : (
             <Link to={crumb.href} className="hover:text-slate-800">
               {crumb.label}

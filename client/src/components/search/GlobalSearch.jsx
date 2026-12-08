@@ -187,25 +187,25 @@ export default function GlobalSearch({ variant = 'light' }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-2 text-sm transition-colors sm:w-56 lg:w-64 ${triggerClasses}`}
+        className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-2 text-sm transition-colors lg:w-56 xl:w-64 ${triggerClasses}`}
         aria-label="Search"
       >
         <Search className="h-4 w-4 flex-shrink-0" />
-        <span className="hidden flex-1 text-left sm:inline">Search…</span>
-        <kbd className="ml-auto hidden items-center gap-0.5 rounded border border-current px-1.5 py-0.5 text-[10px] font-medium opacity-60 sm:inline-flex">
+        <span className="hidden flex-1 text-left lg:inline">Search…</span>
+        <kbd className="ml-auto hidden items-center gap-0.5 rounded border border-current px-1.5 py-0.5 text-[10px] font-medium opacity-60 lg:inline-flex">
           {IS_MAC ? '⌘' : 'Ctrl'} K
         </kbd>
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center px-4 pt-[10vh]">
+        <div className="fixed inset-0 z-[100] flex items-start justify-center px-2 pt-2 sm:px-4 sm:pt-[10vh]">
           <div className="absolute inset-0 bg-slate-900/50" onClick={close} />
 
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Global search"
-            className="relative flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+            className="relative flex max-h-[85dvh] w-full max-w-xl sm:max-h-[70vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
           >
             {/* Search input */}
             <div className="flex items-center gap-3 border-b border-slate-100 px-4">

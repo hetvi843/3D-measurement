@@ -21,57 +21,73 @@ const ProjectWorkspace = ({
   // passed to the canvas so a measurement can be turned into an asset with the full hierarchy.
   const activeDrawing = drawings.find((d) => d.id === activeDrawingId) || null;
 
+  const drawingSelect = (
+    <select
+      value={activeDrawingId || ''}
+      onChange={(e) => onSwitchDrawing?.(e.target.value)}
+      className="w-full min-w-0 max-w-full truncate rounded-md border border-border bg-white py-1.5 pl-2.5 pr-8 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-ring md:w-auto md:max-w-xs"
+      title="Switch drawing"
+    >
+      {drawings.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.building?.name ? `${d.building.name} — ` : ''}
+          {d.name}
+          {d.pageCount ? ` · ${d.pageCount}p` : ''}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <div className="flex h-full flex-col">
-      {/* Header */}
-      <header className="bg-card border-b border-border px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
+      {/* Header — one row on desktop; on phones the drawing switcher drops to its own
+          full-width row and the project name truncates instead of wrapping. */}
+      <header className="bg-card border-b border-border px-3 py-2.5 sm:px-6 sm:py-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
             <button
               onClick={onBackToLanding}
-              className="flex items-center text-muted-foreground hover:text-foreground transition-colors"
+              className="flex shrink-0 items-center rounded-md p-1.5 text-muted-foreground transition-colors hover:text-foreground sm:p-0"
+              aria-label="Back"
             >
-              <Home className="w-5 h-5 mr-2" />
-              Back
+              <Home className="h-5 w-5 sm:mr-2" />
+              <span className="hidden sm:inline">Back</span>
             </button>
-            <div className="h-6 w-px bg-border"></div>
-            <h1 className="text-xl font-semibold">{projectName}</h1>
+            <div className="hidden h-6 w-px shrink-0 bg-border sm:block"></div>
+            <h1 className="min-w-0 truncate text-base font-semibold sm:text-xl" title={projectName}>
+              {projectName}
+            </h1>
 
             {/* Per-drawing workspace switcher. Each drawing owns its own rooms / measurements
                 / materials / scene; switching flushes the current drawing's autosave first. */}
             {drawings.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-muted-foreground" />
-                <select
-                  value={activeDrawingId || ''}
-                  onChange={(e) => onSwitchDrawing?.(e.target.value)}
-                  className="rounded-md border border-border bg-white py-1.5 pl-2.5 pr-8 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Switch drawing"
-                >
-                  {drawings.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.building?.name ? `${d.building.name} — ` : ''}
-                      {d.name}
-                      {d.pageCount ? ` · ${d.pageCount}p` : ''}
-                    </option>
-                  ))}
-                </select>
+              <div className="hidden min-w-0 items-center gap-2 md:flex">
+                <Layers className="h-4 w-4 shrink-0 text-muted-foreground" />
+                {drawingSelect}
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
             <SaveStatus status={saveStatus} onRetry={onRetrySave} />
-            <span className="text-sm text-muted-foreground">
+            <span className="whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
               {rooms.length} {rooms.length === 1 ? 'Space' : 'Spaces'}
             </span>
           </div>
+
+          {drawings.length > 0 && (
+            <div className="flex w-full min-w-0 items-center gap-2 md:hidden">
+              <Layers className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {drawingSelect}
+            </div>
+          )}
         </div>
       </header>
 
       {/* Navigation Tabs */}
-      <nav className="bg-card border-b border-border px-6">
-        <div className="flex gap-1">
+      {/* Tabs scroll sideways on phones rather than being clipped. */}
+      <nav className="bg-card border-b border-border px-1 sm:px-6">
+        <div className="scrollbar-none flex gap-1 overflow-x-auto">
           <TabButton
             active={activeTab === 'pages'}
             onClick={() => setActiveTab('pages')}
@@ -128,7 +144,7 @@ const TabButton = ({ active, onClick, icon, label, disabled }) => (
   <button
     onClick={onClick}
     disabled={disabled}
-    className={`flex items-center gap-2 px-4 py-3 border-b-2 transition-colors ${
+    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors sm:gap-2 sm:px-4 sm:py-3 sm:text-base ${
       active
         ? 'border-primary text-primary'
         : 'border-transparent text-muted-foreground hover:text-foreground'

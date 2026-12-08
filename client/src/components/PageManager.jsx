@@ -62,10 +62,10 @@ const PageManager = ({ drawing = null }) => {
   };
 
   return (
-    <div className="h-full overflow-auto p-6">
+    <div className="h-full overflow-auto p-3 pb-24 sm:p-6">
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
-          <h2 className="text-2xl font-bold mb-2">Manage Pages</h2>
+          <h2 className="mb-1 text-xl font-bold sm:mb-2 sm:text-2xl">Manage Pages</h2>
           <p className="text-muted-foreground">
             Categorize your blueprint pages and add custom labels
             {drawing?.originalFileName && (

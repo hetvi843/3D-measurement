@@ -78,3 +78,72 @@
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-foreground;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Mobile responsiveness (phones, < 640px)
+   --------------------------------------------------------------------------------------------- */
+
+/* Never let a stray wide child push the whole page sideways; wide content scrolls in its own box. */
+html,
+body {
+  /* `clip` (not `hidden`) so the body doesn't become a scroll container — that would break the
+     sticky top bar. */
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Use the dynamic viewport height on mobile browsers so the URL bar doesn't hide content. */
+.h-screen-dvh {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Thin, unobtrusive scrollbars for horizontally scrolling strips (tabs, toolbars). */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* A page's own wrapper inside a list toolbar must wrap within the toolbar, not push past it. */
+.list-toolbar > div {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: inherit;
+}
+
+@media (max-width: 639px) {
+  /* iOS zooms the page when focusing an input whose font is under 16px — keep form fields at 16px. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* List page toolbars: search full width, filters share rows evenly, primary action full width. */
+  .list-toolbar,
+  .list-toolbar > div {
+    width: 100%;
+  }
+  .list-toolbar > form,
+  .list-toolbar > form input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .list-toolbar select {
+    flex: 1 1 9rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .list-toolbar a {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  /* Comfortable touch targets for compact controls. */
+  .touch-target {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

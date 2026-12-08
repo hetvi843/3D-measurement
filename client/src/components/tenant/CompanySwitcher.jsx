@@ -54,7 +54,7 @@ export default function CompanySwitcher() {
         title={current?.name || 'No company selected'}
       >
         <Building2 className="h-4 w-4 text-slate-400" />
-        <span className="hidden max-w-[10rem] truncate font-medium sm:inline">
+        <span className="hidden max-w-[10rem] truncate font-medium lg:inline">
           {current?.name || 'Select company'}
         </span>
         {canSwitch && <ChevronDown className="h-4 w-4 text-slate-400" />}
@@ -63,7 +63,7 @@ export default function CompanySwitcher() {
       {open && canSwitch && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+          className="absolute right-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
         >
           <p className="border-b border-slate-100 px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">
             Switch company

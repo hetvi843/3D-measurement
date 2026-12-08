@@ -477,11 +477,11 @@ const ExportPanel = () => {
   };
 
   return (
-    <div className="h-full overflow-auto p-6">
+    <div className="h-full overflow-auto p-3 pb-24 sm:p-6">
       <div className="max-w-6xl mx-auto">
         <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-bold mb-1">Review &amp; Export</h2>
+            <h2 className="mb-1 text-xl font-bold sm:text-2xl">Review &amp; Export</h2>
             <p className="text-muted-foreground">
               {modeLabel} measurement — live figures, always in sync with your drawing.
             </p>
@@ -514,7 +514,7 @@ const ExportPanel = () => {
         )}
 
         {/* Summary Cards (mode-specific) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-2 gap-3 mb-6 sm:gap-4 md:grid-cols-3">
           {model.cards.map((c) => (
             <SummaryCard key={c.title} title={c.title} value={c.value} />
           ))}
@@ -789,9 +789,9 @@ const ExportPanel = () => {
 };
 
 const SummaryCard = ({ title, value }) => (
-  <div className="bg-card border border-border rounded-lg p-4">
-    <div className="text-sm text-muted-foreground mb-1">{title}</div>
-    <div className="text-2xl font-bold">{value}</div>
+  <div className="min-w-0 rounded-lg border border-border bg-card p-3 sm:p-4">
+    <div className="mb-1 text-xs text-muted-foreground sm:text-sm">{title}</div>
+    <div className="break-words text-lg font-bold sm:text-2xl">{value}</div>
   </div>
 );
 

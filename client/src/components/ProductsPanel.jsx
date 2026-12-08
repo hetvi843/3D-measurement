@@ -77,7 +77,7 @@ const ProductsPanel = () => {
   return (
     <div className="h-full flex flex-col bg-background">
       {/* Header */}
-      <div className="p-6 border-b border-border">
+      <div className="p-3 border-b border-border sm:p-6">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-xl font-semibold">Products</h2>
           <button

@@ -44,11 +44,11 @@ const RoomManager = ({ onMeasure }) => {
   };
 
   return (
-    <div className="h-full overflow-auto p-6">
+    <div className="h-full overflow-auto p-3 pb-24 sm:p-6">
       <div className="max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h2 className="text-2xl font-bold mb-2">Space Management</h2>
+            <h2 className="mb-1 text-xl font-bold sm:mb-2 sm:text-2xl">Space Management</h2>
             <p className="text-muted-foreground">
               Create spaces by pairing floor plans with elevation views
             </p>
@@ -64,7 +64,7 @@ const RoomManager = ({ onMeasure }) => {
 
         {/* Create Room Form */}
         {isCreating && (
-          <div className="bg-card border border-border rounded-lg p-6 mb-6">
+          <div className="bg-card border border-border rounded-lg p-4 mb-6 sm:p-6">
             <h3 className="text-lg font-semibold mb-4">Create New Space</h3>
 
             <div className="space-y-4">
